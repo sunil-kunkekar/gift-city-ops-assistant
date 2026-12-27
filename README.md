@@ -10,7 +10,7 @@ A reviewer needs Docker and Docker Compose. From this directory:
 docker compose up --build
 ```
 
-The first start pulls the llama.cpp CPU image and the Qwen2.5 3B GGUF. That can take several minutes. The API listens on port 8000 while the model is still loading.
+The first start pulls the llama.cpp CPU image and the Qwen2.5 3B GGUF. That can take several minutes. After the model loads, the API warms the prompt cache. The API listens on port 8000 while this is still in progress.
 
 Check health:
 
@@ -18,7 +18,7 @@ Check health:
 curl http://127.0.0.1:8000/health
 ```
 
-Wait until the response shows `"model_loaded": true`, then chat:
+Wait until the response shows `"model_loaded": true`. That flag turns true after the model is loaded and the prompt cache is warm. Then chat:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/chat -H "Content-Type: application/json" -d "{\"session_id\":\"demo\",\"message\":\"What kind of building is GIFT-D1, and who is its facility manager?\"}"
@@ -81,10 +81,11 @@ The model never sees `readings.csv`. The file has 2,688 hourly rows, which is to
 The agent loop is hand-written, not an agent framework:
 
 1. Load the session and a compact memory blob.
-2. Send the system prompt, memory, recent turns, and the new message to llama.cpp with the tool schemas.
-3. If the model returns tool calls, validate them, run the tools, and append the results.
-4. Repeat until the model answers or the step cap of 8 is hit.
-5. Save the user message, answer, and updated memory.
+2. If the question names a known building, run `lookup_building` first and put that result in context.
+3. For a building identity question, ask the model once to answer from that lookup. Other questions still go to llama.cpp with the tool schemas.
+4. If the model returns tool calls, validate them, run the tools, and append the results.
+5. Repeat until the model answers or the step cap of 5 is hit.
+6. Save the user message, answer, and updated memory.
 
 Failure handling for a small model:
 
@@ -114,12 +115,12 @@ A 1.5B model would be faster on CPU, but it drops tool calls more often. A 7B mo
 
 ## Context strategy
 
-Each request is kept inside a 4096-token window:
+Each request is kept inside a 2048-token window:
 
 - The system prompt stays short and rule-based.
-- Tool results are compact JSON, capped at about 3,500 characters.
+- Tool results are compact JSON, capped at about 1,800 characters.
 - `query_readings` returns hourly rows only for windows of 24 hours or fewer. Longer windows return summaries.
-- Session history keeps the last 4 user/assistant turns. Older turns are dropped.
+- Session history keeps the last 2 user/assistant turns. Older turns are dropped.
 - Facts needed for follow-ups are stored in session memory: last building, last SOP, last findings, and any pending work order. That memory is injected as a short system message, so “What does the SOP say?” and “Raise the work order” still work after the raw tool traces have left the window.
 - Sessions and work orders are stored in SQLite, keyed by `session_id`.
 
@@ -134,7 +135,9 @@ If a building or date is not in the data, the tools say so. GIFT-X9 does not exi
 - CPU inference is slow. A tool-using turn can take tens of seconds.
 - Qwen2.5 3B still sometimes skips a tool or phrases a finding loosely. The traces in `transcript.md` are the actual run, not edited answers.
 - In the recorded run, query 3 said a work order had already been created. The work order was actually created only after query 5. Query 6 named the right building, GIFT-R1, but said 19:00 instead of the 20:00 peak.
-- CPU generation on this laptop is slow, about 1 to 2 tokens per second. A tool-using turn often takes several minutes.
+- This development laptop is an Intel i5-4210U with 8 GB RAM. Docker has about 4 GB. When free RAM falls near 300 MB, llama.cpp pages and generation can drop below 0.1 tokens per second. Close other apps before chatting.
+- The first prompt evaluation is the expensive step. Startup now warms that cache. Later turns reuse it.
+- llama.cpp serves one request at a time. A second `POST /chat` while one is running returns HTTP 429.
 - `check_sop` encodes the four SOP rules. That is deliberate: a 3B model should not re-derive consecutive-hour logic from 168 raw points. The model still chooses when to call it.
 - The night-flow window is implemented as 00:00–05:00 IST, matching the overnight hours before 06:00.
 - After-hours energy uses Monday–Friday 08:00–19:00 as the weekday daytime baseline, and 20:00–05:00 as after hours.

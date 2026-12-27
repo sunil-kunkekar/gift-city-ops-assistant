@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 
-from app.config import LLM_BASE_URL, LLM_TIMEOUT_S, MODEL_NAME
+from app.config import LLM_BASE_URL, LLM_MAX_TOKENS, LLM_TIMEOUT_S, MODEL_NAME
 
 _ready = False
 _status = "not_started"
@@ -43,7 +43,7 @@ async def ensure_model() -> None:
             try:
                 response = await client.get(f"{LLM_BASE_URL}/health")
                 if response.status_code == 200:
-                    set_status("ready", f"{MODEL_NAME} is loaded", ready=True)
+                    set_status("loaded", f"{MODEL_NAME} is loaded", ready=False)
                     return
                 last_error = f"health returned {response.status_code}"
             except Exception as exc:  # noqa: BLE001
@@ -52,12 +52,21 @@ async def ensure_model() -> None:
             await _sleep(2)
 
 
-async def chat(messages: list[dict], tools: list[dict] | None = None) -> dict[str, Any]:
+async def warmup(messages: list[dict], tools: list[dict] | None = None) -> None:
+    set_status("warming", "Warming the prompt cache", ready=False)
+    await chat(messages, tools, max_tokens=1)
+
+
+async def chat(
+    messages: list[dict],
+    tools: list[dict] | None = None,
+    max_tokens: int | None = None,
+) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "model": MODEL_NAME,
         "messages": messages,
         "temperature": 0.1,
-        "max_tokens": 280,
+        "max_tokens": LLM_MAX_TOKENS if max_tokens is None else max_tokens,
         "stream": False,
     }
     if tools:

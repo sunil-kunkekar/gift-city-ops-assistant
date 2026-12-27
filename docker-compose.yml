@@ -10,11 +10,23 @@ services:
       - "--port"
       - "8080"
       - "-c"
-      - "4096"
+      - "2048"
       - "-np"
       - "1"
       - "-t"
       - "4"
+      - "-tb"
+      - "4"
+      - "-b"
+      - "256"
+      - "-ub"
+      - "64"
+      - "-ctk"
+      - "q8_0"
+      - "-ctv"
+      - "q8_0"
+      - "--cache-reuse"
+      - "256"
       - "--jinja"
     volumes:
       - llama_models:/root/.cache
@@ -31,9 +43,10 @@ services:
       MODEL_NAME: qwen2.5-3b-instruct
       DATA_DIR: /app/data
       DB_PATH: /data/gift_ops.db
-      MAX_AGENT_STEPS: "8"
-      NUM_CTX: "4096"
+      MAX_AGENT_STEPS: "5"
+      NUM_CTX: "2048"
       LLM_TIMEOUT_S: "600"
+      LLM_MAX_TOKENS: "96"
     volumes:
       - api_data:/data
     depends_on:

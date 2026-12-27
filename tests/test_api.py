@@ -113,6 +113,34 @@ def test_chat_handles_unknown_tool_and_malformed_args(tmp_db, monkeypatch):
         assert list_work_orders() == []
 
 
+def test_identity_question_prefetches_building_lookup(tmp_db, monkeypatch):
+    async def fake_chat(messages, tools=None):
+        joined = " ".join(str(m.get("content") or "") for m in messages)
+        assert "Vikram Desai" in joined
+        assert tools is None
+        return {
+            "message": {
+                "role": "assistant",
+                "content": "GIFT-D1 is a data centre managed by Vikram Desai.",
+            }
+        }
+
+    monkeypatch.setattr("app.main.chat", fake_chat)
+    with TestClient(app) as client:
+        response = client.post(
+            "/chat",
+            json={
+                "session_id": "d1-id",
+                "message": "What kind of building is GIFT-D1, and who is its facility manager?",
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert "Vikram Desai" in body["answer"]
+        assert body["tool_calls"][0]["name"] == "lookup_building"
+        assert body["tool_calls"][0]["arguments"]["query"] == "GIFT-D1"
+
+
 def test_unknown_building_is_not_replaced(tmp_db, monkeypatch):
     async def fake_chat(messages, tools=None):
         joined = " ".join(str(m.get("content") or "") for m in messages)

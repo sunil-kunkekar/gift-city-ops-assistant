@@ -726,8 +726,14 @@ def dispatch(store: DataStore, name: str, arguments: dict, allow_create: bool = 
     return _err(f"Unhandled tool '{name}'")
 
 
-def compact_result(result: dict, limit: int = 3500) -> str:
-    text = json.dumps(result, ensure_ascii=False)
+def compact_result(result: dict, limit: int = 1800) -> str:
+    slim = json.loads(json.dumps(result, ensure_ascii=False))
+    findings = slim.get("findings")
+    if isinstance(findings, list):
+        for item in findings:
+            if isinstance(item, dict):
+                item.pop("readings", None)
+    text = json.dumps(slim, ensure_ascii=False)
     if len(text) <= limit:
         return text
     return text[: limit - 20] + "...[truncated]"
